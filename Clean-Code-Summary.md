@@ -35,6 +35,13 @@
 * Temporal couplings are often necessary but it should not be hidden. Exposing the temporal coupling by creating bucket brigade. Each function produces a result that the next function needs, so there is no reasonable way to call them out of order.
 * The statement within a function should all be written at the same level of abstraction, which should be one level below the operation described by the name of the function. 
 
+### Classes:
+* Classes should be small. The count of responsibilities is used as guidance.
+* The single responsibility principle states that a class or module should have one, and only one reason to change.
+* The more variables a method manipulates the more cohesive that method is to its class. When classes lose cohesion, split them.
+* Keep the class isolated from change. Initializing the dependent variables in a class in an init method to be able to mock it in the test.
+* The base class should know nothing about their derivatives.
+
 ### Comments:
 * One of the more common motivations for writing comments is bad code.  Try to explain yourself in the code.
 * If you decide to write a comment, then spend the time necessary to make sure that is the best comment you could write.
@@ -66,13 +73,6 @@
 * Each test should only test a single concept.
 * F.I.R.S.T: 1. Tests should be fast. 2. Tests should be independent of each other. One test should not set up the conditions for the next test. 3. Tests should be repeatable in any environment. 4. Tests should be self-validating. 5. The tests should be written in a timely fashion. Unit tests should be written just before the production code.
 * Test boundary conditions.
-
-### Classes:
-* Classes should be small. The count of responsibilities is used as guidance.
-* The single responsibility principle states that a class or module should have one, and only one reason to change.
-* The more variables a method manipulates the more cohesive that method is to its class. When classes lose cohesion, split them.
-* Keep the class isolated from change. Initializing the dependent variables in a class in an init method to be able to mock it in the test.
-* The base class should know nothing about their derivatives.
 
 ### Concurrency:
 * Concurrency is a decoupling strategy. It helps us decouple what gets done from when it gets done. 
