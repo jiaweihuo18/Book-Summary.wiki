@@ -191,7 +191,12 @@ let fetchRequest5 =
     withName: "venueFR",
     substitutionVariables: ["NAME" : "Vivi Bubble Tea"])
 ```
-
+* You initialize an instance of _NSFetchRequest_ as generic type: _NSFetchRequest<Venue>_. At a minimum, you must specify an _NSEntityDescription_ for the fetch request. In this case, the entity is _Venue_. You initialize an instance of _NSEntityDescription_ and use it to set the fetch request’s entity property.
+* Here you use _NSFetchRequest_’s convenience initializer. It initializes a new fetch request and sets its entity property in one step. You simply need to provide a string for the entity name rather than a full-fledged _NSEntityDescription_.
+* Just as the second example was a contraction of the first, the third is a contraction of the second. When you generate an _NSManagedObject_ subclass, this step also generates a class method that returns an _NSFetchRequest_ already set up to fetch corresponding entity types. This is where _Venue.fetchRequest()_ comes from. This code lives in **Venue+CoreDataProperties.swift**.
+* In the fourth example, you retrieve your fetch request from your _NSManagedObjectModel_. You can configure and store commonly used fetch requests in Xcode’s data model editor.
+* The last case is similar to the fourth. Retrieve a fetch request from your managed object model, but this time, you pass in some extra variables. These “substitution” variables are used in a predicate to refine your fetched results.
+In case you didn't know, NSFetchRequest is a generic type. If you inspect NSFetchRequest's initializer, you'll notice it takes in type as a parameter _<ResultType : NSFetchRequestResult>_. ResultType specifies the type of objects you expect as a result of the fetch request. For example, if you're expecting an array of Venue objects, the result of the fetch request is now going to be [Venue] instead of [Any]. This is helpful because you don't have to cast down to [Venue] anymore.
 ```swift
 ```
 ```swift
