@@ -197,24 +197,404 @@ let fetchRequest5 =
 * In the fourth example, you retrieve your fetch request from your _NSManagedObjectModel_. You can configure and store commonly used fetch requests in Xcode’s data model editor.
 * The last case is similar to the fourth. Retrieve a fetch request from your managed object model, but this time, you pass in some extra variables. These “substitution” variables are used in a predicate to refine your fetched results.
 In case you didn't know, NSFetchRequest is a generic type. If you inspect NSFetchRequest's initializer, you'll notice it takes in type as a parameter _<ResultType : NSFetchRequestResult>_. ResultType specifies the type of objects you expect as a result of the fetch request. For example, if you're expecting an array of Venue objects, the result of the fetch request is now going to be [Venue] instead of [Any]. This is helpful because you don't have to cast down to [Venue] anymore.
+You can store frequently used fetch requests right in the data model. Not only does this make them easier to access, but you also get the benefit of using a GUI-based tool to set up the fetch request parameters. Add Entity -> Add Fetch Request -> click on the newly created fetch request on the left-hand sidebar to change its name -> if you wanted to refine your fetch request with an additional predicate, you could also add conditions from the fetch request editor
+To retrieve the managed object model, you have to go through the managed context’s persistent store coordinator. A drawback of stored fetch requests is that there is no way to specify a sort order for the results. Therefore, the list of venues you saw may have been in a different order than in the book.
 ```swift
+guard let model = coreDataStack.managedContext.persistentStoreCoordinator?.managedObjectModel,
+  let fetchRequest = model.fetchRequestTemplate(forName: "FetchRequest") as? NSFetchRequest<Venue> else {
+return
+}
 ```
+
+## Fetching different result types
+You can use it to fetch individual values, compute statistics on your data such as the average, minimum, maximum, and more. The default value, _.managedObjectResultType_. Here are all the possible values for a fetch request’s resultType:
+• _.managedObjectResultType_: Returns managed objects (default value).
+• _.countResultType_: Returns the count of the objects matching the fetch request.
+• _.dictionaryResultType_: This is a catch-all return type for returning the results of different calculations.
+• _.managedObjectIDResultType_: Returns unique identifiers instead of full-fledged managed objects.
+
+Returning a count
 ```swift
+lazy var cheapVenuePredicate: NSPredicate = {
+  return NSPredicate(format: "%K == %@", #keyPath(Venue.priceInfo.priceCategory), "$")
+}()
 ```
+_NSPredicate_ supports string-based key paths. This is why you can drill down from the _Venue_ entity into the _PriceInfo_ entity using _priceInfo.priceCategory_, and use the _#keyPath_ keyword to get safe, compile-time checked values for the key path.
 ```swift
+let fetchRequest = NSFetchRequest<NSNumber>(entityName: "Venue")
+    fetchRequest.resultType = .countResultType
+    fetchRequest.predicate = cheapVenuePredicate
+do {
+      let countResult =
+        try coreDataStack.managedContext.fetch(fetchRequest)
+      let count = countResult.first!.intValue
+      firstPriceCategoryLabel.text =
+        "\(count) bubble tea places"
+    } catch let error as NSError {
+      print("Count not fetch \(error), \(error.userInfo)")
+    }
+}
 ```
+Notice that for this to work correctly, the fetch request's type parameter has to be _NSNumber_, not _Venue_. When you set a fetch result’s result type to _.countResultType_, the return value becomes a Swift array containing a single _NSNumber_. Fetching counts instead of objects is mainly a performance optimization. Would you prefer Core Data gave you the number 8,300,000 (an integer) or an array of 8,300,000 records?
+
+Alternate way to fetch a count
 ```swift
+do {
+    let countResult = try coreDataStack.managedContext.fetch(fetchRequest)
+    let count = countResult.first!.intValue
+    secondPriceCategoryLabel.text = "\(count) bubble tea places"
+  } catch let error as NSError {
+    print("Count not fetch \(error), \(error.userInfo)")
+  }
+}
 ```
+
+## Performing calculations with fetch requests
+For a comprehensive list, check out Apple’s documentation for _NSExpression_.
 ```swift
+// 1 specify the type to be dictionary result type
+  let fetchRequest = NSFetchRequest<NSDictionary>(entityName: "Venue")
+  fetchRequest.resultType = .dictionaryResultType
+// 2 create a expression description and give it a name
+  let sumExpressionDesc = NSExpressionDescription()
+  sumExpressionDesc.name = "sumDeals"
+// 3 create an expression for key path and add expression to expression description then specify the result type
+  let specialCountExp = NSExpression(forKeyPath: #keyPath(Venue.specialCount))
+  sumExpressionDesc.expression = NSExpression(forFunction: "sum:", arguments: [specialCountExp])
+  sumExpressionDesc.expressionResultType = .integer32AttributeType
+// 4 add expression description to the fetch request
+  fetchRequest.propertiesToFetch = [sumExpressionDesc]
+// 5
+  do {
+    let results =
+      try coreDataStack.managedContext.fetch(fetchRequest)
+    let resultDict = results.first!
+    let numDeals = resultDict["sumDeals"]!
+    numDealsLabel.text = "\(numDeals) total deals"
+  } catch let error as NSError {
+    print("Count not fetch \(error), \(error.userInfo)")
+  }
+}
 ```
+_NSFetchRequest_ supports fetching batches. You can use the properties _fetchBatchSize_, _fetchLimit_ and _fetchOffset_ to control the batching behavior. Core Data also tries to minimize its memory consumption for you by using a technique called **faulting**. A fault is a placeholder object representing a managed object that hasn’t yet been fully brought into memory. You can string two simple predicates into one compound predicate by using the class _NSCompoundPredicate_.
+
+## Sorting fetched results
+Another powerful feature of _NSFetchRequest_ is its ability to sort fetched results for you. It does this by using yet another handy _Foundation_ class, _NSSortDescriptor_.
 ```swift
+lazy var nameSortDescriptor: NSSortDescriptor = {
+  let compareSelector = #selector(NSString.localizedStandardCompare(_:))
+  return NSSortDescriptor(key: #keyPath(Venue.name),
+}()
+ascending: true,
+selector: compareSelector)
+lazy var distanceSortDescriptor: NSSortDescriptor = {
+  return NSSortDescriptor(
+    key: #keyPath(Venue.location.distance),
+    ascending: true)
+}()
+lazy var priceSortDescriptor: NSSortDescriptor = {
+  return NSSortDescriptor(
+    key: #keyPath(Venue.priceInfo.priceCategory),
+    ascending: true)
+}()
 ```
+To initialize an instance of _NSSortDescriptor_ you need three things: a key path to specify the attribute which you want to sort, a specification of whether the sort is ascending or descending and an optional selector to perform the comparison operation. If you’ve worked with _NSSortDescriptor_ before, then you probably know there’s a block-based API that takes a comparator instead of a selector. Unfortunately, Core Data doesn’t support this method of defining a sort descriptor. The same thing goes for the block-based method of defining an _NSPredicate_. Core Data doesn’t support this either. The reason is filtering and sorting happens in the SQLite database, so the predicate/sort descriptor has to match nicely to something that can be written as a SQLite statement. Any time you’re sorting user-facing strings, Apple recommends that you pass in _NSString.localizedStandardCompare(_:)_ to sort according to the language rules of the current locale. This means sort will “just work” and do the right thing for languages with special characters. 
+
+## Asynchronous fetching
 ```swift
+override func viewDidLoad() {
+  super.viewDidLoad()
+// 1 asynchronous fetch request does not replace the regular fetch request. Think of it as a wrapper.
+  let venueFetchRequest: NSFetchRequest<Venue> = Venue.fetchRequest()
+  fetchRequest = venueFetchRequest
+// 2 to create an NSAsynchronousFetchRequest you need two things: a plain old NSFetchRequest and a completion handler. Your fetched venues are contained in NSAsynchronousFetchResult’s finalResult property.
+  asyncFetchRequest =
+    NSAsynchronousFetchRequest<Venue>(fetchRequest: venueFetchRequest) {
+      [unowned self] (result: NSAsynchronousFetchResult) in
+      guard let venues = result.finalResult else {
+return
+}
+      self.venues = venues
+      self.tableView.reloadData()
+  }
+// 3 specifying the completion handler is not enough! You still have to execute the asynchronous fetch request. As an added bonus to this API, you can cancel the fetch request with NSAsynchronousFetchResult’s cancel() method.
+  do {
+    guard let asyncFetchRequest = asyncFetchRequest else {
+return
+    }
+    try coreDataStack.managedContext.execute(asyncFetchRequest)
+    // Returns immediately, cancel here if you want
+  } catch let error as NSError {
+    print("Could not fetch \(error), \(error.userInfo)")
+  }
+}
 ```
+
+## Batch updates: no fetching require
+Sometimes the only reason you fetch objects from Core Data is to change a single attribute. Then, after you make your changes, you have to commit the Core Data objects back to the persistent store and call it a day. No amount of tweaking your fetch request would save your user from having to stare at a spinner for a long, long time. There has been new way to update Core Data objects without having to fetch anything into memory: _batch updates_. The new technique bypasses the _NSManagedObjectContext_ and goes straight to the persistent store. 
+
+Create an instance of _NSBatchUpdateRequest_ with the entity you want to update -> set up your batch update request by setting _propertiesToUpdate_ to a dictionary that contains the key path of the attribute you want to update, _favorite_, and its new value, _true_ -> set _affectedStores_ to your persistent store coordinator’s _persistentStores_ array -> set the result type to return a count -> execute your batch update request
 ```swift
+let batchUpdate = NSBatchUpdateRequest(entityName: "Venue")
+batchUpdate.propertiesToUpdate = [#keyPath(Venue.favorite) : true]
+batchUpdate.affectedStores = coreDataStack.managedContext.persistentStoreCoordinator?.persistentStores
+batchUpdate.resultType = .updatedObjectsCountResultType
+do {
+  let batchResult =
+    try coreDataStack.managedContext.execute(batchUpdate) as! NSBatchUpdateResult
+  print("Records updated \(batchResult.result!)")
+} catch let error as NSError {
+  print("Could not update \(error), \(error.userInfo)")
+}
 ```
+You shouldn’t have to to load objects into memory just to delete them, particularly if you’re handling a large number of them. As of iOS 9, you've had _NSBatchDeleteRequest_ for this purpose.
+
+
+Since you’re sidestepping your _NSManagedObjectContext_, you won’t get any validation if you use a batch update request or a batch delete request. Your changes also won’t be reflected in your managed context. Make sure you’re sanitizing and validating your data properly before using a persistent store request!
+
+## FetchedResultsController
+There is a potential for a close connection between UITableView and Core Data they penned a class to formalize this bond: _NSFetchedResultsController_. As the name suggests, _NSFetchedResultsController_ is a controller, but it's not a view controller. It has no user interface. Its purpose is to make developers’ lives easier by abstracting away much of the code needed to synchronize a table view with a data source backed by Core Data. Set up an _NSFetchedResultsController_ correctly, and your table will “magically” mimic its data source without you have to write more than a few lines of code. 
+
+Like _NSFetchRequest_, _NSFetchedResultsController_ requires a generic type parameter.
+The initializer method for a fetched results controller takes four parameters:
+* the fetch request
+* an instance of _NSManagedObjectContext_ to execute the fetch
+* sectionNameKeyPath
+* cacheName
 ```swift
+lazy var fetchedResultsController:
+  NSFetchedResultsController<Team> = {
+  // 1 The fetched results controller handles the coordination between Core Data and your table view, but it still needs you to provide an _NSFetchRequest_. 
+  let fetchRequest: NSFetchRequest<Team> = Team.fetchRequest()
+ // A regular fetch request doesn’t require a sort descriptor. Its minimum requirement is you set an entity description, and it will fetch all objects of that entity type. _NSFetchedResultsController_, however, requires at least one sort descriptor. Otherwise, how would it know the right order for your table view?
+  let sort = NSSortDescriptor(key: #keyPath(Team.teamName), ascending: true)
+  fetchRequest.sortDescriptors = [sort]
+// 2
+  let fetchedResultsController = NSFetchedResultsController(
+    fetchRequest: fetchRequest,
+    managedObjectContext: coreDataStack.managedContext,
+    sectionNameKeyPath: nil,
+    cacheName: nil)
+  return fetchedResultsController
+}()
 ```
+Do fetching. _NSFetchedResultsController_ is both a wrapper around a fetch request and a container for its fetched results. You can get them either with the _fetchedObjects_ property or the _object(at:)_ method.
+```swift
+do {
+  try fetchedResultsController.performFetch()
+} catch let error as NSError {
+  print("Fetching error: \(error), \(error.userInfo)")
+}
+```
+Binding with table view 
+```swift
+func numberOfSections(in tableView: UITableView) -> Int {
+  guard let sections = fetchedResultsController.sections else { return 0 }
+  return sections.count
+}
+
+func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+     guard let sectionInfo =
+       fetchedResultsController.sections?[section] else {
+         return 0 
+     }
+     return sectionInfo.numberOfObjects
+}
+
+func configure(cell: UITableViewCell,
+               for indexPath: IndexPath) {
+  guard let cell = cell as? TeamCell else {
+return
+}
+  let team = fetchedResultsController.object(at: indexPath)
+  cell.teamLabel.text = team.teamName
+  cell.scoreLabel.text = "Wins: \(team.wins)"
+  if let imageName = team.imageName {
+    cell.flagImageView.image = UIImage(named: imageName)
+} else {
+    cell.flagImageView.image = nil
+  }
+}
+```
+Grouping results into sections.
+```swift
+sectionNameKeyPath: #keyPath(Team.qualifyingZone)
+```
+If you want to separate fetched results using a section keyPath, the first sort descriptor’s attribute must match the key path’s attribute.
+```swift
+let zoneSort = NSSortDescriptor(key: #keyPath(Team.qualifyingZone), ascending: true)
+let scoreSort = NSSortDescriptor(key: #keyPath(Team.wins), ascending: false)
+let nameSort = NSSortDescriptor(key: #keyPath(Team.teamName), ascending: true)
+fetchRequest.sortDescriptors = [zoneSort, scoreSort, nameSort]
+```
+## Cache
+Grouping teams into sections is not a cheap operation. There’s no way to avoid iterating over every team. At a bare minimum, you should only pay the cost once: figure out the section grouping a single time, and reuse your result every time after that.
+
+Adding a value to the cacheName parameter. You specify a cache name to turn on _NSFetchedResultsController_’s on-disk section cache. That’s all you need to do! Keep in mind that this section cache is completely separate from Core Data’s persistent store, where you persist the teams.
+```swift
+fetchedResultsController = NSFetchedResultsController(
+  fetchRequest: fetchRequest,
+  managedObjectContext: coreDataStack.managedContext,
+  sectionNameKeyPath: #keyPath(Team.qualifyingZone),
+  cacheName: "worldCup"
+)
+```
+_NSFetchedResultsController_’s section cache is very sensitive to changes in its fetch request. As you can imagine, any changes — such as a different entity description or different sort descriptors — would give you a completely different set of fetched objects, invalidating the cache completely. If you make changes like this, you must delete the existing cache using _deleteCache(withName:)_ or use a different cache name.
+
+## Monitoring changes
+_NSFetchedResultsController_ can listen for changes in its result set and notify its delegate, _NSFetchedResultsControllerDelegate_. A fetched results controller can only monitor changes made via the managed object context specified in its initializer. If you create a separate _NSManagedObjectContext_ somewhere else in your app and start making changes there, your delegate method won’t run until those changes have been saved and merged with the fetched results controller’s context.
+```swift
+func controllerDidChangeContent(_ controller:
+  NSFetchedResultsController<NSFetchRequestResult>) {
+    tableView.reloadData()
+}
+```
+Table view refreshing only what needs to change. The fetched results controller delegate can tell you if a specific index path needs to be moved, inserted or deleted due to a change in the fetched results controller’s result set.
+```swift
+// This delegate method notifies you that changes are about to occur
+func controllerWillChangeContent(_ controller:
+  NSFetchedResultsController<NSFetchRequestResult>) {
+    tableView.beginUpdates()
+}
+
+// it tells you exactly which objects changed, what type of change occurred (insertion, deletion, update or reordering) and what the affected index paths are
+func controller(_ controller:
+  NSFetchedResultsController<NSFetchRequestResult>,
+  didChange anObject: Any,
+  at indexPath: IndexPath?,
+  for type: NSFetchedResultsChangeType,
+  newIndexPath: IndexPath?) {
+  switch type {
+  case .insert:
+    tableView.insertRows(at: [newIndexPath!], with: .automatic)
+  case .delete:
+    tableView.deleteRows(at: [indexPath!], with: .automatic)
+  case .update:
+    let cell = tableView.cellForRow(at: indexPath!) as! TeamCell
+    configure(cell: cell, for: indexPath!)
+  case .move:
+    tableView.deleteRows(at: [indexPath!], with: .automatic)
+    tableView.insertRows(at: [newIndexPath!], with: .automatic)
+  }
+}
+
+func controllerDidChangeContent(_ controller:
+  NSFetchedResultsController<NSFetchRequestResult>) {
+    tableView.endUpdates()
+}
+
+// notifies you of changes to sections rather than to individual objects
+func controller(_ controller:
+  NSFetchedResultsController<NSFetchRequestResult>,
+  didChange sectionInfo: NSFetchedResultsSectionInfo,
+  atSectionIndex sectionIndex: Int,
+  for type: NSFetchedResultsChangeType) {
+  let indexSet = IndexSet(integer: sectionIndex)
+  switch type {
+  case .insert:
+    tableView.insertSections(indexSet, with: .automatic)
+  case .delete:
+    tableView.deleteSections(indexSet, with: .automatic)
+  default: break
+  }
+}
+```
+Even the slightest change in the underlying data will fire those change notifications, so avoid performing any expensive operations that you’re not comfortable performing over and over.
+
+## Versioning and migration
+When you initialize a Core Data stack, one of the steps involved is adding a store to the persistent store coordinator. When you encounter this step, Core Data does a few things prior to adding the store to the coordinator. First, Core Data analyzes the store’s model version. Next, it compares this version to the coordinator’s configured data model. If the store’s model version and the coordinator’s model version don’t match, Core Data will perform a migration, when enabled. If migrations aren’t enabled, and the store is incompatible with the model, Core Data will simply not attach the store to the coordinator and specify an error with an appropriate reason code.
+
+Migrations happen in three steps:
+* First, Core Data copies over all the objects from one data store to the next
+* Next, Core Data connects and relates all the objects according to the relationship mapping
+* Finally, enforce any data validations in the destination model. Core Data disables
+destination model validations during the data copy.
+
+With nearly all types of Core Data migrations, nothing happens to the original store unless the migration completes without error. Only when a migration is successful, will Core Data remove the original data store.
+
+### Types of migrations
+Lightweight migrations：Lightweight migration is Apple’s term for the migration with the least amount of work involved on your part. This happens automatically when you use _NSPersistentContainer_, or you have to set some flags when building your own Core Data stack. There are some limitations on how much you can change the data model, but because of the small amount of work required to enable this option, it’s the ideal setting.
+
+Manual migrations：Manual migrations involve a little more work on your part. You’ll need to specify how to map the old set of data onto the new set, but you get the benefit of a more explicit mapping model file to configure. Setting up a mapping model in Xcode is much like setting up a data model, with similar GUI tools and some automation.
+
+Custom manual migrations：
+You’ll still use a mapping model, but complement that with custom code to specify custom transformation logic on data. Custom entity transformation logic involves creating an _NSEntityMigrationPolicy_ subclass and performing custom transformations there.
+
+Fully manual migrations： Fully manual migrations are for those times when even specifying custom transformation logic isn’t enough to fully migrate data from one model version to another. Custom version detection logic and custom handling of the migration process are necessary. In this chapter, you’ll set up a fully manual migration to update data across non-sequential versions, such as jumping from version 1 to 4.
+
+Select the data model -> editor menu -> add model version (You can give this file any name you want. The sequential v2, v3, v4, et cetera naming helps you easily tell the versions apart) -> in the inspector on the right, tell Xcode to use the new version as current model. Core Data will try to first connect the persistent store with the ticked model version when setting up the stack. If a store file was found, and it isn’t compatible with this model file, a migration will be triggered. The older version is there to support migration.
+
+### Mapping models
+new file -> select source model -> select target model -> map attribute -> map relationship
+
+## Unit testing 
+Unit testing Core Data apps isn’t as straightforward as it could be, because most of the tests will depend on a valid Core Data stack. You might not want a mess of test data from the unit tests to interfere with your own manual testing done in the simulator or on a device, so you’ll learn how to keep the test data separate. The solution is a modified Core Data stack that uses an **in-memory store** instead of an SQLite-backed store. This will be fast and provide a clean slate every time. When you use CoreDataStack for a test, you want it to access the in-memory store instead of the SQLite database.
+
+By default, classes in Swift have the “internal” access level. That means you can only access them from within their own modules. Since the app and the tests are in separate targets and separate modules, you normally wouldn’t be able to access the classes from the app in your tests.
+
+There are three ways around this issue:
+You can mark classes and methods in your app as _public_ to make them visible from
+the tests (or _open_ to allow subclassing).
+You can add classes to the test target in the File Inspector so they will be compiled
+in, and accessible from, the tests.
+You can add the Swift keyword _@testable_ in front of any import in your unit test to gain access to everything imported in the class.
+
+Test core data stack
+```swift
+class TestCoreDataStack: CoreDataStack {
+  convenience init() {
+    self.init(modelName: "CampgroundManager")
+  }
+  override init(modelName: String) {
+    super.init(modelName: modelName)
+    let persistentStoreDescription =
+      NSPersistentStoreDescription()
+    persistentStoreDescription.type = NSInMemoryStoreType
+    let container = NSPersistentContainer(name: modelName)
+    container.persistentStoreDescriptions =
+      [persistentStoreDescription]
+    container.loadPersistentStores {
+      (storeDescription, error) in
+      if let error = error as NSError? {
+        fatalError(
+          "Unresolved error \(error), \(error.userInfo)")
+  } 
+}
+    self.storeContainer = container
+  }
+}
+```
+
+## Asynchronous tests
+Test that the root context is saved when you add a new camper.
+```swift
+func testRootContextIsSavedAfterAddingCamper() {
+  //1
+  let derivedContext = coreDataStack.newDerivedContext()
+  camperService = CamperService(
+    managedObjectContext: derivedContext,
+    coreDataStack: coreDataStack)
+//2
+  expectation(
+    forNotification: .NSManagedObjectContextDidSave,
+    object: coreDataStack.mainContext) {
+      notification in
+      return true
+  }
+//3
+  derivedContext.perform {
+    let camper = self.camperService.addCamper("Bacon Lover",
+      phoneNumber: "910-543-9000")
+    XCTAssertNotNil(camper)
+}
+//4
+  waitForExpectations(timeout: 2.0) { error in
+    XCTAssertNil(error, "Save did not occur")
+  }
+}
+```
+
+## Measuring and boosting performance
 ```swift
 ```
 ```swift
