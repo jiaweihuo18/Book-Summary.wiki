@@ -595,6 +595,18 @@ func testRootContextIsSavedAfterAddingCamper() {
 ```
 
 ## Measuring and boosting performance
+This is no less true of apps that use Core Data. Luckily, most implementations of Core Data are fast and light already, due to Core Data's built-in optimizations, such as faulting.
+However, the flexibility that makes Core Data a great tool means you can use it in ways that negatively impact performance. From poor choices in setting up the data model to inefficient fetching and searching, there are many opportunities for Core Data to slow down your app.
+As with most things, performance is a balance between memory and speed. Your app's Core Data model objects can exist in two places: in random access memory (RAM) or on disk. Accessing data in RAM is much faster than accessing data on disk, but devices have much less RAM than disk space. With fewer model objects in RAM, your app's operations will be slower due to frequent slow disk access. As you load more model objects into RAM, your app will probably feel more responsive, but you can't starve out other apps or the OS will terminate your app!
+
+### Measure, change, verify
+Instead of guessing where your performance bottlenecks are, you can save yourself time and effort by first measuring your app's performance in targeted ways.
+
+To launch the Memory Report, first verify that the app is running and then perform the following steps:
+* Click on the Debug navigator in the left navigator pane.
+* To get more information, expand the **running process** — in this case, EmployeeDirectory — by tapping on the arrow.
+* Now, click on the Memory row and look at the top half of the memory gauge
+
 ```swift
 ```
 ```swift
